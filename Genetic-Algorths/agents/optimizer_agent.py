@@ -65,7 +65,16 @@ class OptimizerAgent:
             "pid": proc.pid,
         }
         if not run_behaviors(self.behaviors, ctx):
-            log.warning(f"[{self.name}] Un comportamiento abortó; no se envía resultado.")
+            reason = f"comportamiento abortado ({', '.join(self.behaviors)})"
+            log.warning(f"[{self.name}] Un comportamiento abortó; notificando al monitor y saliendo.")
+            try:
+                await self._inform({
+                    "type": "aborted",
+                    "pid": proc.pid,
+                    "reason": reason,
+                })
+            except Exception as exc:
+                log.warning(f"[{self.name}] No se pudo notificar el aborto al monitor: {exc}")
             return 1
 
         # 3. Validar y reportar el resultado

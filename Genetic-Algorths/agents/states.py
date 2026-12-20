@@ -185,6 +185,13 @@ class MonitoringState(State):
                 elif t == "result":
                     child["resultado"] = body
                     child["veredicto"] = "exito"
+                elif t == "aborted":
+                    child["abort_reason"] = body.get("reason", "comportamiento abortado")
+                    child["veredicto"] = "abortado"
+                    log.warning(
+                        f"[MONITORING] El hijo reportó aborto de comportamiento "
+                        f"(PID {body.get('pid') or '-'}, run {run_id}): {child['abort_reason']}."
+                    )
 
             cerrados = []
             for run_id, child in list(self.agent.active_children.items()):

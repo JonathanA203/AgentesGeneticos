@@ -122,7 +122,23 @@ Desde PowerShell, en la carpeta `Genetic-Algorths\`:
 
 # Modo demo con inyector de fallos automático
 .\start_local.ps1 -Demo -FaultArgs "--kill sphere:1 --duration 90"
+
+# Con comportamientos de Behaviour-EDR (sin requerir mspaint.exe)
+.\start_local.ps1 -Behaviors "edr_noop,edr_check_binaries,edr_run_baseline,edr_run_direct_syscall"
+
+# Con inyección de procesos (requiere abrir mspaint.exe previamente)
+.\start_local.ps1 -Behaviors "edr_check_binaries,edr_run_baseline,edr_run_direct_syscall,edr_run_injector"
 ```
+
+#### Comportamientos `edr_*` disponibles (`behaviour_edr_behaviors.py`)
+
+| Nombre | Descripción |
+|---|---|
+| `edr_noop` | Comportamiento de control (no ejecuta binarios). |
+| `edr_check_binaries` | Verifica que existen `baseline.exe`, `direct_syscall.exe` e `injector.exe` en `Behaviour-EDR/out/`. |
+| `edr_run_baseline` | Ejecuta `Behaviour-EDR/out/baseline.exe` (timeout 10 s). |
+| `edr_run_direct_syscall` | Ejecuta `Behaviour-EDR/out/direct_syscall.exe` (timeout 10 s). |
+| `edr_run_injector` | Ejecuta `Behaviour-EDR/out/injector.exe mspaint.exe` (timeout 30 s; **requiere `mspaint.exe` abierto**). |
 
 ### Paso 2B: Arranque manual paso a paso
 
