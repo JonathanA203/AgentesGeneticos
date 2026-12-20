@@ -101,7 +101,7 @@ Genetic-Algorths/
 
 ### Paso 1: Arranque automático con PowerShell (`start_local.ps1`)
 `start_local.ps1` automatiza todo el entorno:
-- Si falta alguno de los binarios en `..\Behaviour-EDR\out\` (`baseline.exe`, `direct_syscall.exe`, `injector.exe`) o se pasa `-Rebuild`, localiza automáticamente `vcvars64.bat` (Visual Studio Build Tools C++ x64) y ejecuta `Behaviour-EDR\build\build_windows.bat` sin necesidad de abrir *x64 Native Tools Command Prompt*.
+- Si falta alguno de los binarios en `..\Behaviour-EDR\out\` (`baseline.exe`, `direct_syscall.exe`, `injector.exe`) o se pasa `-Rebuild`, localiza automáticamente `vcvars64.bat` (compatible con cualquier versión y edición de Visual Studio / Build Tools: 2017, 2019, 2022, 18/Insiders, BuildTools, Community, Professional o Enterprise) y ejecuta `Behaviour-EDR\build\build_windows.bat` sin necesidad de abrir *x64 Native Tools Command Prompt*.
 - Si no existe `.venv\`, crea el entorno virtual e instala `requirements.txt`.
 
 Desde PowerShell, en la carpeta `Genetic-Algorths\`:

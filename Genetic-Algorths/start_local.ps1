@@ -29,7 +29,7 @@ function Find-VcVars64 {
     ) | Where-Object { $_ -and (Test-Path $_) }
 
     foreach ($vswhere in $vswhereCandidates) {
-        $installPath = & $vswhere -latest -products * `
+        $installPath = & $vswhere -latest -prerelease -products * `
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
             -property installationPath 2>$null | Select-Object -First 1
         if ($installPath) {
@@ -38,17 +38,12 @@ function Find-VcVars64 {
         }
     }
 
-    $roots = @($env:ProgramFiles, ${env:ProgramFiles(x86)}) | Where-Object { $_ }
-    $years = @("2022", "2019", "2017")
-    $editions = @("BuildTools", "Community", "Professional", "Enterprise")
-    foreach ($root in $roots) {
-        foreach ($year in $years) {
-            foreach ($edition in $editions) {
-                $candidate = Join-Path $root "Microsoft Visual Studio\$year\$edition\VC\Auxiliary\Build\vcvars64.bat"
-                if (Test-Path $candidate) { return $candidate }
-            }
-        }
-    }
+    $wildcardPattern = "C:\Program Files*\Microsoft Visual Studio\*\*\VC\Auxiliary\Build\vcvars64.bat"
+    $found = Get-ChildItem -Path $wildcardPattern -ErrorAction SilentlyContinue |
+        Sort-Object FullName -Descending |
+        Select-Object -First 1
+    if ($found) { return $found.FullName }
+
     return $null
 }
 
@@ -78,7 +73,7 @@ if ($Rebuild -or $MissingExes.Count -gt 0) {
         exit 1
     }
 
-    Write-Host "      Usando entorno: $VcVars64" -ForegroundColor DarkGray
+    Write-Host "      vcvars64.bat encontrado: $VcVars64" -ForegroundColor DarkGray
     & cmd.exe /c "`"$VcVars64`" >nul && `"$BuildScript`""
     if ($LASTEXITCODE -ne 0) {
         Write-Error "Fallo la compilacion de Behaviour-EDR (codigo $LASTEXITCODE)."
