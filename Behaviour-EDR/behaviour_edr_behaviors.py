@@ -27,8 +27,8 @@ if not _GENETIC_DIR.is_dir():
 sys.path.insert(0, str(_GENETIC_DIR))
 from behaviors import register, available  # noqa: E402
 
-# Ruta a los binarios de la PoC (relativa a este archivo)
-OUT_DIR = _HERE / "out"
+# Ruta a los binarios de la PoC en el proyecto hermano Behaviour-EDR
+OUT_DIR = _REPO_ROOT / "Behaviour-EDR" / "out"
 
 
 @register("edr_noop")

@@ -1,14 +1,19 @@
 import asyncio
-import json
 import time
-from spade.behaviour import State
-from spade.message import Message
 
-from config import (STATE_IDLE, STATE_SPAWNING, STATE_MONITORING, XMPP_SERVER, PASSWORD,
-                    START_TIMEOUT, CHILD_TIMEOUT, DEATH_GRACE, POLL_INTERVAL, MAX_ATTEMPTS)
+from config import (
+    STATE_IDLE,
+    STATE_SPAWNING,
+    STATE_MONITORING,
+    START_TIMEOUT,
+    CHILD_TIMEOUT,
+    DEATH_GRACE,
+    POLL_INTERVAL,
+    MAX_ATTEMPTS,
+)
 from functions import FUNCTIONS, random_genome
 from log_config import get_logger
-from agents.spawner_agent import SpawnerAgent
+from agents.spawner_agent import run_spawner
 from agents.supervision import child_alive, kill_child
 
 log = get_logger("monitor")
@@ -30,6 +35,15 @@ def _hay_trabajo(agent) -> bool:
     return bool(agent.funciones_pendientes or agent.reintentos_pendientes or agent.active_children)
 
 
+class State:
+    def __init__(self, agent):
+        self.agent = agent
+        self.next_state: str | None = None
+
+    def set_next_state(self, state_name: str) -> None:
+        self.next_state = state_name
+
+
 class IdleState(State):
     async def run(self):
         try:
@@ -45,20 +59,25 @@ class IdleState(State):
         else:
             log.info("[IDLE] No hay más funciones. Misión cumplida.")
             for r in self.agent.resultados:
-                log.info(f"  {r['function']} ({r['goal']}): {r['best_value']:.6f} "
-                         f"(óptimo conocido {r['known_optimum']}) en {[round(g, 4) for g in r['best_solution']]}")
+                log.info(
+                    f"  {r['function']} ({r['goal']}): {r['best_value']:.6f} "
+                    f"(óptimo conocido {r['known_optimum']}) en {[round(g, 4) for g in r['best_solution']]}"
+                )
             fallidas = {i["function"] for i in self.agent.intentos} - {r["function"] for r in self.agent.resultados}
             if fallidas:
                 log.error(f"  SIN RESULTADO tras {MAX_ATTEMPTS} intentos: {sorted(fallidas)}")
             log.info("Intentos de hijos (cada hijo es un proceso independiente):")
             log.info(f"  {'función':<10}{'intento':>8}{'pid':>8}  {'veredicto':<12}{'duración s':>10}")
             for i in self.agent.intentos:
-                log.info(f"  {i['function']:<10}{i['attempt']:>8}{str(i['pid'] or '-'):>8}  {i['verdict']:<12}{i['seconds']:>10.1f}")
+                log.info(
+                    f"  {i['function']:<10}{i['attempt']:>8}{str(i['pid'] or '-'):>8}  "
+                    f"{i['verdict']:<12}{i['seconds']:>10.1f}"
+                )
             if self.agent.recorder:
                 log.info("Consumo de recursos:")
                 for linea in self.agent.recorder.summary().splitlines():
                     log.info(f"  {linea}")
-            await self.agent.stop()
+            self.agent.stop()
 
 
 class SpawningState(State):
@@ -91,24 +110,26 @@ class SpawningState(State):
         for funcion, intento in to_spawn:
             self.agent.spawners_creados += 1
             run_id = f"{funcion}-{int(time.time())}_{intento}"
+            spawner_name = f"spawner_{self.agent.spawners_creados}_{int(time.time())}"
+            log.info(f"[SPAWNING] Lanzando spawner {spawner_name} (intento {intento}/{MAX_ATTEMPTS} de '{funcion}')")
 
-            spawner_jid = f"spawner_{self.agent.spawners_creados}_{int(time.time())}@{XMPP_SERVER}"
-            log.info(f"[SPAWNING] Levantando spawner {spawner_jid} (intento {intento}/{MAX_ATTEMPTS} de '{funcion}')")
-            spawner = SpawnerAgent(spawner_jid, PASSWORD)
-            await spawner.start(auto_register=True)
-
-            orden = Message(to=spawner_jid)
-            orden.set_metadata("performative", "request")
             genoma_base = random_genome(FUNCTIONS[funcion])
-            orden.body = json.dumps({
+            orden = {
+                "spawner_name": spawner_name,
                 "function": funcion,
                 "genome": genoma_base,
-                "reply_to": str(self.agent.jid),
+                "monitor_host": self.agent.ipc_host,
+                "monitor_port": self.agent.ipc_port,
                 "run_id": run_id,
                 "behaviors": behaviors,
-            })
-            await self.send(orden)
-            log.info(f"[SPAWNING] Orden enviada: optimizar '{funcion}' con genoma base {[round(g, 3) for g in genoma_base]}.")
+            }
+            log.info(
+                f"[SPAWNING] Orden enviada: optimizar '{funcion}' con genoma base "
+                f"{[round(g, 3) for g in genoma_base]}."
+            )
+
+            task = asyncio.create_task(run_spawner(orden, self.agent.inbox))
+            task.add_done_callback(self._on_spawner_done)
 
             self.agent.active_children[run_id] = {
                 "function": funcion,
@@ -124,9 +145,16 @@ class SpawningState(State):
 
         self.set_next_state(STATE_MONITORING)
 
+    @staticmethod
+    def _on_spawner_done(task: asyncio.Task) -> None:
+        if not task.cancelled():
+            exc = task.exception()
+            if exc is not None:
+                log.error(f"[SPAWNING] Error en tarea spawner: {exc}")
+
 
 class MonitoringState(State):
-    """Vigila a los hijos activos: mensajes XMPP + estado del proceso en el SO.
+    """Vigila a los hijos activos: mensajes por socket TCP + estado del proceso en el SO.
     Soporta varios hijos en paralelo (max_children)."""
 
     async def run(self):
@@ -134,12 +162,12 @@ class MonitoringState(State):
         log.info(f"[MONITORING] Vigilando {len(self.agent.active_children)} hijo(s) activo(s)...")
 
         while self.agent.active_children:
-            msg = await self.receive(timeout=POLL_INTERVAL)
-            if msg:
-                try:
-                    body = json.loads(msg.body)
-                except (json.JSONDecodeError, TypeError):
-                    body = {}
+            try:
+                body = await asyncio.wait_for(self.agent.inbox.get(), timeout=POLL_INTERVAL)
+            except asyncio.TimeoutError:
+                body = None
+
+            if isinstance(body, dict):
                 run_id = body.get("run_id")
                 if run_id not in self.agent.active_children:
                     continue  # mensaje de un intento anterior o ajeno: se ignora
@@ -208,8 +236,10 @@ class MonitoringState(State):
                     resultado.update({"pid": pid, "attempts": intento})
                     self.agent.resultados.append(resultado)
                 else:
-                    log.warning(f"[MONITORING] FALLO del hijo de '{funcion}': {veredicto.upper()} "
-                                f"(pid {pid or '-'}, intento {intento}/{MAX_ATTEMPTS}).")
+                    log.warning(
+                        f"[MONITORING] FALLO del hijo de '{funcion}': {veredicto.upper()} "
+                        f"(pid {pid or '-'}, intento {intento}/{MAX_ATTEMPTS})."
+                    )
                     if intento < MAX_ATTEMPTS:
                         self.agent.reintentos_pendientes.append((funcion, intento + 1))
                         log.warning(f"[MONITORING] '{funcion}' se reintentará con un hijo nuevo (intento {intento + 1}).")

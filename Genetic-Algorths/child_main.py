@@ -1,4 +1,4 @@
-"""Punto de entrada del proceso hijo. Lo lanza el SpawnerAgent; no se ejecuta a mano.
+"""Punto de entrada del proceso hijo. Lo lanza el Spawner; no se ejecuta a mano.
 
 Cada hijo es un proceso del sistema operativo independiente: si el EDR (o cualquier otra cosa)
 lo termina, el monitor y el resto del sistema siguen vivos.
@@ -10,35 +10,35 @@ import asyncio
 import json
 import sys
 
-from config import PASSWORD, DEFAULT_CHILD_BEHAVIORS
+from config import DEFAULT_CHILD_BEHAVIORS
 from agents.optimizer_agent import OptimizerAgent
 
 
 async def main(args) -> int:
-    agent = OptimizerAgent(args.jid, PASSWORD)
-    agent.function_name = args.function
-    agent.genome = json.loads(args.genome)
-    agent.monitor_jid = args.monitor_jid
-    agent.run_id = args.run_id
-    # Lista de comportamientos de laboratorio (puede venir vacía)
     if args.behaviors:
-        agent.behaviors = [b.strip() for b in args.behaviors.split(",") if b.strip()]
+        behaviors = [b.strip() for b in args.behaviors.split(",") if b.strip()]
     else:
-        agent.behaviors = list(DEFAULT_CHILD_BEHAVIORS)
-    await agent.start(auto_register=True)
+        behaviors = list(DEFAULT_CHILD_BEHAVIORS)
 
-    # Vivir mientras el agente siga activo; al detenerse (tras reportar) el proceso termina
-    while agent.is_alive():
-        await asyncio.sleep(0.2)
-    return 0
+    agent = OptimizerAgent(
+        child_name=args.child_name,
+        function_name=args.function,
+        genome=json.loads(args.genome),
+        monitor_host=args.monitor_host,
+        monitor_port=args.monitor_port,
+        run_id=args.run_id,
+        behaviors=behaviors,
+    )
+    return await agent.run()
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--jid", required=True)
+    ap.add_argument("--child-name", required=True)
     ap.add_argument("--function", required=True)
     ap.add_argument("--genome", required=True, help="genoma en JSON")
-    ap.add_argument("--monitor-jid", required=True)
+    ap.add_argument("--monitor-host", required=True)
+    ap.add_argument("--monitor-port", type=int, required=True)
     ap.add_argument("--run-id", required=True)
     ap.add_argument(
         "--behaviors",

@@ -1,4 +1,4 @@
-"""Punto de entrada del sistema multi-agente.
+"""Punto de entrada del sistema multi-agente (ejecución nativa sobre sockets TCP locales).
 
 Banderas CLI:
   --children N   Número máximo de hijos concurrentes (default: 1, o AGENTES_MAX_CHILDREN).
@@ -10,9 +10,8 @@ Banderas CLI:
 import argparse
 import asyncio
 import os
-import time
 
-from config import XMPP_SERVER, PASSWORD, MAX_CHILDREN, DEMO_MODE, DEFAULT_CHILD_BEHAVIORS
+from config import MAX_CHILDREN, DEMO_MODE, DEFAULT_CHILD_BEHAVIORS, IPC_HOST, IPC_PORT
 from log_config import get_logger
 from agents.parent_agent import ParentAgent
 
@@ -21,7 +20,7 @@ log = get_logger("main")
 
 def parse_args():
     ap = argparse.ArgumentParser(
-        description="Sistema multi-agente con algoritmos genéticos (DEAP) y supervisión de hijos."
+        description="Sistema multi-agente con algoritmos genéticos (DEAP) y supervisión nativa de hijos."
     )
     ap.add_argument(
         "--children",
@@ -64,7 +63,7 @@ async def main():
     os.environ["AGENTES_DEMO"] = "1" if demo else "0"
     os.environ["AGENTES_BEHAVIORS"] = ",".join(behaviors)
 
-    log.info("Iniciando Sistema Multi-Agente v2 (DEAP)...")
+    log.info("Iniciando Sistema Multi-Agente v2 (DEAP, nativo TCP loopback)...")
     log.info(f"  max_children = {max_children}")
     log.info(f"  demo_mode    = {demo}  ({'inyector de fallos permitido' if demo else 'entorno real / EDR'})")
     log.info(f"  behaviors    = {behaviors or '(ninguno)'}")
@@ -75,26 +74,17 @@ async def main():
     else:
         log.info("  [real] No se usará el inyector. La supervivencia depende del entorno real (EDR, etc.).")
 
-    padre_jid = f"padre_orquestador_{int(time.time())}@{XMPP_SERVER}"
-    padre = ParentAgent(padre_jid, PASSWORD)
-    # Atributos de configuración que el FSM y los spawners pueden leer
+    padre = ParentAgent(host=IPC_HOST, port=IPC_PORT)
     padre.max_children = max_children
     padre.demo_mode = demo
     padre.child_behaviors = behaviors
 
-    await padre.start(auto_register=True)
-
-    # Mantener el script vivo mientras el padre siga activo
-    while padre.is_alive():
-        try:
-            await asyncio.sleep(1)
-        except KeyboardInterrupt:
-            break
-
-    log.info("Apagando motor SPADE...")
-    await padre.stop()
+    try:
+        await padre.run()
+    except KeyboardInterrupt:
+        log.info("Interrupción recibida; deteniendo monitor...")
+        padre.stop()
 
 
 if __name__ == "__main__":
-    # SPADE requiere que se ejecute el loop asíncrono
     asyncio.run(main())

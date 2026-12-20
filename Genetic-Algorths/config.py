@@ -1,16 +1,5 @@
-# Nombres de los estados del FSM del agente monitor
-STATE_IDLE = "IDLE"
-STATE_MONITORING = "MONITORING"
-STATE_SPAWNING = "SPAWNING"
-
-# Configuración del servidor XMPP local
-XMPP_SERVER = "localhost"
-PASSWORD = "password_segura_123"
-
-# Funciones (functions.py) que el monitor mandará optimizar
-FUNCTIONS_TO_OPTIMIZE = ["sphere", "rastrigin", "peaks"]
-
 import os
+from pathlib import Path
 
 
 def _env_float(name, default):
@@ -27,6 +16,19 @@ def _env_bool(name, default=False):
     if v is None:
         return default
     return v.strip().lower() in ("1", "true", "yes", "on")
+
+
+# Nombres de los estados del FSM del agente monitor
+STATE_IDLE = "IDLE"
+STATE_MONITORING = "MONITORING"
+STATE_SPAWNING = "SPAWNING"
+
+# Configuración de comunicación local (IPC por socket TCP loopback)
+IPC_HOST = os.environ.get("AGENTES_IPC_HOST", "127.0.0.1")
+IPC_PORT = _env_int("AGENTES_IPC_PORT", 0)  # 0 = puerto efímero asignado por el sistema operativo
+
+# Funciones (functions.py) que el monitor mandará optimizar
+FUNCTIONS_TO_OPTIMIZE = ["sphere", "rastrigin", "peaks"]
 
 
 # --- Supervisión de hijos (cada hijo es un proceso del sistema operativo independiente) ---
@@ -57,9 +59,7 @@ DEFAULT_CHILD_BEHAVIORS = [b.strip() for b in _DEFAULT_BEHAVIORS.split(",") if b
 SPAWNER_TIMEOUT = 20
 
 # Monitoreo de recursos
-from pathlib import Path
 METRICS_ENABLED = True
 METRICS_INTERVAL = 0.5  # segundos entre muestras (0.2) POC
 # AGENTES_METRICS_CSV permite guardar el CSV de una corrida en otra ruta
 METRICS_CSV_PATH = Path(os.environ.get("AGENTES_METRICS_CSV", Path(__file__).parent / "logs" / "metricas.csv"))
-DOCKER_CONTAINER = "xmpp-prosody"  # contenedor del servidor XMPP a incluir en el monitoreo

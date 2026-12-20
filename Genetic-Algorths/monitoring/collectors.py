@@ -1,9 +1,4 @@
 import os
-import re
-import subprocess
-import threading
-import time
-
 import psutil
 
 
@@ -63,58 +58,6 @@ class ProcessCollector(Collector):
             }
         row["hijos_proc"], row["hijos_ram_mb"] = self._children()
         return row
-
-
-_UNITS = {"b": 1, "kb": 1e3, "mb": 1e6, "gb": 1e9, "kib": 2**10, "mib": 2**20, "gib": 2**30}
-
-
-def _to_bytes(text: str) -> float:
-    m = re.match(r"\s*([\d.]+)\s*([A-Za-z]+)", text)
-    return float(m.group(1)) * _UNITS[m.group(2).lower()] if m else 0.0
-
-
-class DockerCollector(Collector):
-    """Consumo del contenedor Prosody (CPU, RAM y tráfico de red = comunicaciones).
-
-    `docker stats` tarda ~1-2 s, así que se consulta en un hilo de fondo y
-    collect() devuelve la última lectura sin bloquear el muestreo."""
-
-    COLUMNS = ("docker_cpu_pct", "docker_ram_mb", "docker_net_rx_kb", "docker_net_tx_kb")
-
-    def __init__(self, container: str):
-        self._container = container
-        self._latest = {c: None for c in self.COLUMNS}
-        self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-        self._thread.start()
-
-    def _loop(self):
-        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        while not self._stop.is_set():
-            try:
-                out = subprocess.run(
-                    ["docker", "stats", "--no-stream", "--format",
-                     "{{.CPUPerc}};{{.MemUsage}};{{.NetIO}}", self._container],
-                    capture_output=True, text=True, timeout=15, creationflags=flags,
-                ).stdout.strip()
-                cpu, mem, net = out.split(";")
-                rx, tx = net.split("/")
-                self._latest = {
-                    "docker_cpu_pct": float(cpu.strip("% ")),
-                    "docker_ram_mb": round(_to_bytes(mem.split("/")[0]) / 2**20, 1),
-                    "docker_net_rx_kb": round(_to_bytes(rx) / 1e3, 1),
-                    "docker_net_tx_kb": round(_to_bytes(tx) / 1e3, 1),
-                }
-            except Exception:
-                self._latest = {c: None for c in self.COLUMNS}  # Docker no disponible: celdas vacías
-                self._stop.wait(5)
-            self._stop.wait(0.5)
-
-    def collect(self) -> dict:
-        return dict(self._latest)
-
-    def close(self) -> None:
-        self._stop.set()
 
 
 class AgentStateCollector(Collector):
