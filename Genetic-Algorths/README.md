@@ -99,32 +99,25 @@ Genetic-Algorths/
 
 ## Puesta en marcha en Windows 10
 
-### Paso 1 (Opcional): Compilar binarios de `Behaviour-EDR`
-Si vas a usar comportamientos `edr_*` (`edr_check_binaries`, `edr_run_baseline`, `edr_run_injector`), abre **x64 Native Tools Command Prompt for VS** y ejecuta:
+### Paso 1: Arranque automático con PowerShell (`start_local.ps1`)
+`start_local.ps1` automatiza todo el entorno:
+- Si falta alguno de los binarios en `..\Behaviour-EDR\out\` (`baseline.exe`, `direct_syscall.exe`, `injector.exe`) o se pasa `-Rebuild`, localiza automáticamente `vcvars64.bat` (Visual Studio Build Tools C++ x64) y ejecuta `Behaviour-EDR\build\build_windows.bat` sin necesidad de abrir *x64 Native Tools Command Prompt*.
+- Si no existe `.venv\`, crea el entorno virtual e instala `requirements.txt`.
 
-```bat
-cd Behaviour-EDR
-build\build_windows.bat
-dir out
-```
-
-Esto genera `baseline.exe`, `direct_syscall.exe` e `injector.exe` en `Behaviour-EDR\out\`.
-
-### Paso 2A: Arranque automático con PowerShell (`start_local.ps1`)
 Desde PowerShell, en la carpeta `Genetic-Algorths\`:
 
 ```powershell
-# Ejecución estándar (crea .venv e instala requirements.txt si no existe)
+# Ejecución estándar (compila binarios si faltan y crea .venv si no existe)
 .\start_local.ps1
+
+# Forzar recompilación de binarios y probar comportamientos Behaviour-EDR
+.\start_local.ps1 -Rebuild -Behaviors "edr_noop,edr_check_binaries,edr_run_baseline,edr_run_direct_syscall"
 
 # Con 3 hijos concurrentes y comportamientos personalizados
 .\start_local.ps1 -Children 3 -Behaviors "low_profile,lab_artifact"
 
 # Modo demo con inyector de fallos automático
 .\start_local.ps1 -Demo -FaultArgs "--kill sphere:1 --duration 90"
-
-# Con comportamientos de Behaviour-EDR (sin requerir mspaint.exe)
-.\start_local.ps1 -Behaviors "edr_noop,edr_check_binaries,edr_run_baseline,edr_run_direct_syscall"
 
 # Con inyección de procesos (requiere abrir mspaint.exe previamente)
 .\start_local.ps1 -Behaviors "edr_check_binaries,edr_run_baseline,edr_run_direct_syscall,edr_run_injector"
@@ -140,10 +133,15 @@ Desde PowerShell, en la carpeta `Genetic-Algorths\`:
 | `edr_run_direct_syscall` | Ejecuta `Behaviour-EDR/out/direct_syscall.exe` (timeout 10 s). |
 | `edr_run_injector` | Ejecuta `Behaviour-EDR/out/injector.exe mspaint.exe` (timeout 30 s; **requiere `mspaint.exe` abierto**). |
 
-### Paso 2B: Arranque manual paso a paso
+### Paso 2 (Alternativa manual)
 
 ```powershell
-cd Genetic-Algorths
+# 1. (Opcional) Compilar Behaviour-EDR desde x64 Native Tools Command Prompt for VS
+cd ..\Behaviour-EDR
+build\build_windows.bat
+
+# 2. Preparar Python y ejecutar
+cd ..\Genetic-Algorths
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt

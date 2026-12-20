@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Mantener el script de compilacion de Behaviour-EDR
+!Behaviour-EDR/build/
+!Behaviour-EDR/build/build_windows.bat
