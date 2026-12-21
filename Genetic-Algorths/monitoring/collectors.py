@@ -1,4 +1,5 @@
 import os
+
 import psutil
 
 
@@ -18,6 +19,10 @@ class SystemCollector(Collector):
 
     def __init__(self):
         psutil.cpu_percent(None)  # la primera lectura siempre es 0: se descarta
+        # psutil.swap_memory() en Windows inicializa contadores de rendimiento (PDH) en su primera
+        # llamada: tarda ~1,6 s y retiene el GIL (ni un hilo evita congelar el event loop). Por eso
+        # la lectura de swap es opcional (AGENTES_METRICS_SWAP=1); apagada, la columna queda vacía.
+        self._swap = os.environ.get("AGENTES_METRICS_SWAP", "0").strip().lower() in ("1", "true", "yes", "on")
 
     def collect(self) -> dict:
         mem = psutil.virtual_memory()
@@ -26,7 +31,7 @@ class SystemCollector(Collector):
             "sys_ram_pct": mem.percent,
             "sys_ram_used_mb": round(mem.used / 2**20, 1),
             "sys_ram_avail_mb": round(mem.available / 2**20, 1),
-            "sys_swap_pct": psutil.swap_memory().percent,
+            "sys_swap_pct": psutil.swap_memory().percent if self._swap else None,
         }
 
 

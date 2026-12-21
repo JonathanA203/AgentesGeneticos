@@ -1,18 +1,10 @@
 import asyncio
 import json
 
-from config import (
-    STATE_IDLE,
-    STATE_MONITORING,
-    STATE_SPAWNING,
-    FUNCTIONS_TO_OPTIMIZE,
-    METRICS_ENABLED,
-    IPC_HOST,
-    IPC_PORT,
-)
+from config import STATE_IDLE, STATE_MONITORING, STATE_SPAWNING, Settings
 from agents.states import IdleState, MonitoringState, SpawningState
 from log_config import get_logger
-from monitoring import ResourceMonitorBehaviour
+from monitoring import ResourceSampler
 
 log = get_logger("monitor")
 
@@ -21,14 +13,15 @@ log = get_logger("monitor")
 # AGENTE MONITOR (Orquestador FSM nativo sobre asyncio + TCP loopback)
 # ==========================================
 class ParentAgent:
-    def __init__(self, host: str = IPC_HOST, port: int = IPC_PORT):
-        self.ipc_host = host
-        self.ipc_port = port
+    def __init__(self, settings: Settings | None = None):
+        self.settings = settings or Settings()
+        self.ipc_host = self.settings.ipc_host
+        self.ipc_port = self.settings.ipc_port
         self.server: asyncio.AbstractServer | None = None
         self.inbox: asyncio.Queue[dict] = asyncio.Queue()
 
         # Variables internas de la "memoria" del agente
-        self.funciones_pendientes = list(FUNCTIONS_TO_OPTIMIZE)
+        self.funciones_pendientes = list(self.settings.functions)
         self.resultados = []
         self.spawners_creados = 0
         self.active_children = {}  # run_id -> info del hijo (soporte multi-hijo)
@@ -39,17 +32,12 @@ class ParentAgent:
         self.fase = ""  # fase actual del FSM, la lee el monitoreo de recursos
         self.recorder = None
         self.metrics_ready = asyncio.Event()
-        if not METRICS_ENABLED:
+        if not self.settings.metrics_enabled:
             self.metrics_ready.set()
-
-        # Valores por defecto (main.py puede sobrescribirlos antes de run)
-        self.max_children = 1
-        self.demo_mode = False
-        self.child_behaviors = []
 
         self._running = False
         self._monitor_task: asyncio.Task | None = None
-        self._monitor_behaviour: ResourceMonitorBehaviour | None = None
+        self._sampler: ResourceSampler | None = None
 
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """Recibe mensajes NDJSON enviados por los procesos hijo vía TCP loopback."""
@@ -86,9 +74,9 @@ class ParentAgent:
         self.ipc_port = sockname[1]
         log.info(f"[IPC] Servidor TCP escuchando en {self.ipc_host}:{self.ipc_port}")
 
-        if METRICS_ENABLED:
-            self._monitor_behaviour = ResourceMonitorBehaviour(self)
-            self._monitor_task = asyncio.create_task(self._monitor_behaviour.run_loop())
+        if self.settings.metrics_enabled:
+            self._sampler = ResourceSampler(self)
+            self._monitor_task = asyncio.create_task(self._sampler.run_loop())
 
         states = {
             STATE_IDLE: IdleState(self),
@@ -107,8 +95,8 @@ class ParentAgent:
                     break
                 current = state.next_state or STATE_IDLE
         finally:
-            if self._monitor_behaviour is not None:
-                self._monitor_behaviour.stop()
+            if self._sampler is not None:
+                self._sampler.stop()
             if self._monitor_task is not None:
                 try:
                     await asyncio.wait_for(self._monitor_task, timeout=5)

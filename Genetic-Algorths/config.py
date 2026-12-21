@@ -1,4 +1,5 @@
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -55,11 +56,46 @@ DEMO_MODE = _env_bool("AGENTES_DEMO", False)
 _DEFAULT_BEHAVIORS = os.environ.get("AGENTES_BEHAVIORS", "low_profile")
 DEFAULT_CHILD_BEHAVIORS = [b.strip() for b in _DEFAULT_BEHAVIORS.split(",") if b.strip()]
 
-# Segundos que espera el spawner la orden del monitor antes de apagarse
-SPAWNER_TIMEOUT = 20
-
 # Monitoreo de recursos
 METRICS_ENABLED = True
 METRICS_INTERVAL = 0.5  # segundos entre muestras (0.2) POC
 # AGENTES_METRICS_CSV permite guardar el CSV de una corrida en otra ruta
 METRICS_CSV_PATH = Path(os.environ.get("AGENTES_METRICS_CSV", Path(__file__).parent / "logs" / "metricas.csv"))
+
+
+@dataclass
+class Settings:
+    """Configuración efectiva de una ejecución del monitor.
+
+    Los valores por defecto salen de las constantes de arriba (que a su vez leen variables de
+    entorno). `main.py` o la UI crean una instancia, aplican lo que el usuario eligió y se la pasan
+    a `ParentAgent`; los estados y el monitoreo leen de aquí, no de los módulos de configuración.
+    """
+    functions: list = field(default_factory=lambda: list(FUNCTIONS_TO_OPTIMIZE))
+    max_children: int = MAX_CHILDREN
+    max_attempts: int = MAX_ATTEMPTS
+    behaviors: list = field(default_factory=lambda: list(DEFAULT_CHILD_BEHAVIORS))
+    demo: bool = DEMO_MODE
+    start_timeout: float = START_TIMEOUT
+    child_timeout: float = CHILD_TIMEOUT
+    death_grace: float = DEATH_GRACE
+    poll_interval: float = POLL_INTERVAL
+    metrics_enabled: bool = METRICS_ENABLED
+    metrics_interval: float = METRICS_INTERVAL
+    metrics_csv_path: Path = METRICS_CSV_PATH
+    ipc_host: str = IPC_HOST
+    ipc_port: int = IPC_PORT
+
+    def __post_init__(self):
+        self.validate()
+
+    def validate(self) -> None:
+        if self.max_children < 1:
+            raise ValueError("max_children debe ser >= 1")
+        if self.max_attempts < 1:
+            raise ValueError("max_attempts debe ser >= 1")
+        for nombre in ("start_timeout", "child_timeout", "poll_interval", "metrics_interval"):
+            if getattr(self, nombre) <= 0:
+                raise ValueError(f"{nombre} debe ser > 0")
+        if self.death_grace < 0:
+            raise ValueError("death_grace debe ser >= 0")

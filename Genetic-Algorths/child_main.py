@@ -15,7 +15,7 @@ from agents.optimizer_agent import OptimizerAgent
 
 
 async def main(args) -> int:
-    if args.behaviors:
+    if args.behaviors is not None:  # "" significa explícitamente «ninguno»
         behaviors = [b.strip() for b in args.behaviors.split(",") if b.strip()]
     else:
         behaviors = list(DEFAULT_CHILD_BEHAVIORS)
@@ -42,7 +42,8 @@ if __name__ == "__main__":
     ap.add_argument("--run-id", required=True)
     ap.add_argument(
         "--behaviors",
-        default="",
-        help="comportamientos de laboratorio separados por comas (ver behaviors.py)",
+        default=None,
+        help="comportamientos de laboratorio separados por comas (ver behaviors.py); "
+             "vacío = ninguno; si se omite se usa el valor por defecto de config",
     )
     sys.exit(asyncio.run(main(ap.parse_args())))

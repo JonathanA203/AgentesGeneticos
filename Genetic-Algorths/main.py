@@ -9,9 +9,8 @@ Banderas CLI:
 """
 import argparse
 import asyncio
-import os
 
-from config import MAX_CHILDREN, DEMO_MODE, DEFAULT_CHILD_BEHAVIORS, IPC_HOST, IPC_PORT
+from config import Settings, MAX_CHILDREN
 from log_config import get_logger
 from agents.parent_agent import ParentAgent
 
@@ -47,38 +46,35 @@ def parse_args():
     return ap.parse_args()
 
 
-async def main():
-    args = parse_args()
-
-    # Resolver configuración efectiva (CLI > env > default de config)
-    max_children = args.children if args.children is not None else MAX_CHILDREN
-    demo = args.demo if args.demo is not None else DEMO_MODE
+def build_settings(args) -> Settings:
+    """Configuración efectiva: CLI > variables de entorno > valores por defecto de config.py."""
+    settings = Settings()
+    if args.children is not None:
+        settings.max_children = args.children
+    if args.demo is not None:
+        settings.demo = args.demo
     if args.behaviors is not None:
-        behaviors = [b.strip() for b in args.behaviors.split(",") if b.strip()]
-    else:
-        behaviors = list(DEFAULT_CHILD_BEHAVIORS)
+        settings.behaviors = [b.strip() for b in args.behaviors.split(",") if b.strip()]
+    settings.validate()
+    return settings
 
-    # Propagar a variables de entorno para que los subprocesos hijo las lean
-    os.environ["AGENTES_MAX_CHILDREN"] = str(max_children)
-    os.environ["AGENTES_DEMO"] = "1" if demo else "0"
-    os.environ["AGENTES_BEHAVIORS"] = ",".join(behaviors)
+
+async def main():
+    settings = build_settings(parse_args())
 
     log.info("Iniciando Sistema Multi-Agente v2 (DEAP, nativo TCP loopback)...")
-    log.info(f"  max_children = {max_children}")
-    log.info(f"  demo_mode    = {demo}  ({'inyector de fallos permitido' if demo else 'entorno real / EDR'})")
-    log.info(f"  behaviors    = {behaviors or '(ninguno)'}")
+    log.info(f"  max_children = {settings.max_children}")
+    log.info(f"  demo_mode    = {settings.demo}  "
+             f"({'inyector de fallos permitido' if settings.demo else 'entorno real / EDR'})")
+    log.info(f"  behaviors    = {settings.behaviors or '(ninguno)'}")
 
-    if demo:
+    if settings.demo:
         log.info("  [demo] Recuerda lanzar el inyector en otra terminal si quieres simular muertes/cuelgues:")
         log.info("         python tools/fault_injector.py --kill sphere:1 --duration 90")
     else:
         log.info("  [real] No se usará el inyector. La supervivencia depende del entorno real (EDR, etc.).")
 
-    padre = ParentAgent(host=IPC_HOST, port=IPC_PORT)
-    padre.max_children = max_children
-    padre.demo_mode = demo
-    padre.child_behaviors = behaviors
-
+    padre = ParentAgent(settings)
     try:
         await padre.run()
     except KeyboardInterrupt:

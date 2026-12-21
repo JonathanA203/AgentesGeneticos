@@ -1,6 +1,6 @@
 """Configuración de logging del sistema: hora con milisegundos y nivel en cada línea.
 
-Solo se configuran los loggers propios (`agentes.*`); los de las librerías (slixmpp, spade, ...)
+Solo se configuran los loggers propios (`agentes.*`); los de las librerías (asyncio, psutil, ...)
 no se tocan para no inundar la salida.
 
 Variables de entorno opcionales:

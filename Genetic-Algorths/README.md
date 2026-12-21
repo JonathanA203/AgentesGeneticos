@@ -75,9 +75,10 @@ Genetic-Algorths/
 ├── main.py                     # Punto de entrada: inicia servidor TCP y FSM del Monitor
 ├── child_main.py               # Punto de entrada del proceso hijo (lanzado por Spawner)
 ├── ipc.py                      # Helpers TCP Loopback + NDJSON (send_json, send_one_message)
-├── config.py                   # Estados, IPC_HOST/IPC_PORT, funciones, timeouts, monitoreo
+├── config.py                   # Constantes (leen variables de entorno) y la clase Settings: configuración efectiva de una ejecución
 ├── functions.py                # Funciones matemáticas a optimizar y genoma base aleatorio
-├── genetic.py                  # Algoritmo genético con DEAP: evolve_best_genome()
+├── genetic.py                  # Algoritmo genético con DEAP: evolve_best_genome() (reproducible por semilla)
+├── ga_report.py                # Resumen y CSV por generación de una evolución
 ├── behaviors.py                # Comportamientos de laboratorio extensibles de los hijos
 ├── behaviour_edr_behaviors.py  # Puente hacia los binarios compilados en ../Behaviour-EDR/out/
 ├── log_config.py               # Logging con hora (ms) y nivel; archivo opcional con AGENTES_LOG_FILE
@@ -86,15 +87,16 @@ Genetic-Algorths/
 ├── agents/
 │   ├── parent_agent.py         # Monitor: servidor TCP + bucle FSM + monitoreo de recursos
 │   ├── states.py               # Estados IDLE, SPAWNING y MONITORING
-│   ├── supervision.py          # child_alive() / kill_child(): estado del proceso por PID
+│   ├── supervision.py          # child_alive() / kill_child() por PID y evaluar_hijo(): veredicto (lógica pura, con tests)
 │   ├── spawner_agent.py        # Spawner: evoluciona el mejor individuo y lanza child_main.py
 │   └── optimizer_agent.py      # Hijo: avisa su PID, ejecuta comportamientos, valida y reporta
 ├── monitoring/
-│   ├── behaviour.py            # Muestreo periódico de recursos en asyncio
+│   ├── sampler.py              # ResourceSampler: muestreo periódico de recursos en asyncio
 │   ├── collectors.py           # Colectores: sistema, proceso Python, hijos, estado de agentes
 │   └── recorder.py             # Escritura de logs/metricas.csv y resumen final
-└── tools/
-    └── fault_injector.py       # Solo pruebas (--demo): mata o congela procesos hijo desde fuera
+├── tools/
+│   └── fault_injector.py       # Solo pruebas (--demo): mata o congela procesos hijo desde fuera
+└── tests/                      # Pruebas unitarias: python -m unittest discover -s tests -t .
 ```
 
 ## Puesta en marcha en Windows 10
@@ -168,6 +170,7 @@ python main.py --children 3 --demo --behaviors low_profile,lab_artifact
 | `AGENTES_LOG_LEVEL` | Nivel de log (`DEBUG`, `INFO`, `WARNING`, `ERROR`) | `INFO` |
 | `AGENTES_LOG_FILE` | Archivo adicional para el log del Monitor | *(ninguno)* |
 | `AGENTES_METRICS_CSV` | Ruta del CSV de métricas | `logs/metricas.csv` |
+| `AGENTES_METRICS_SWAP` | Medir swap (en Windows su primera lectura congela ~1,6 s el arranque) | `0` (columna vacía) |
 
 ## Prueba de fallos (`--demo`)
 

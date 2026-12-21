@@ -1,3 +1,3 @@
-from monitoring.behaviour import ResourceMonitorBehaviour
+from monitoring.sampler import ResourceSampler
 
-__all__ = ["ResourceMonitorBehaviour"]
+__all__ = ["ResourceSampler"]

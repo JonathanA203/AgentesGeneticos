@@ -1,8 +1,7 @@
 import math
+import random
 from dataclasses import dataclass
 from typing import Callable, Sequence
-
-import numpy as np
 
 
 @dataclass(frozen=True)
@@ -17,13 +16,14 @@ class MathFunction:
     known_optimum: float  # valor óptimo conocido, para validar el resultado
 
 
+# Se evalúan con `math` puro (sin numpy): los vectores son de 2 o 3 elementos y así el proceso hijo
+# no carga numpy (~0,15 s y ~9 MB menos por hijo).
 def sphere(x):
-    return float(np.sum(np.square(x)))
+    return float(sum(v * v for v in x))
 
 
 def rastrigin(x):
-    x = np.asarray(x)
-    return float(10 * len(x) + np.sum(x**2 - 10 * np.cos(2 * math.pi * x)))
+    return float(10 * len(x) + sum(v * v - 10 * math.cos(2 * math.pi * v) for v in x))
 
 
 def peaks(x):
@@ -43,5 +43,4 @@ FUNCTIONS = {
 
 def random_genome(fn: MathFunction) -> list:
     """Genoma base aleatorio dentro de los límites de la función."""
-    rng = np.random.default_rng()
-    return [float(g) for g in rng.uniform(fn.bounds[0], fn.bounds[1], fn.dimensions)]
+    return [random.uniform(fn.bounds[0], fn.bounds[1]) for _ in range(fn.dimensions)]

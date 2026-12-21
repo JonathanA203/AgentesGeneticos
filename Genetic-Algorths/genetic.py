@@ -9,6 +9,7 @@ Devuelve:
     value        valor de la función en ese genoma
     history      lista por generación: {"gen", "best", "mean", "std", "evals"} (gen 0 = población inicial)
     elapsed_s    segundos que tardó la evolución
+    seed         semilla usada: con la misma semilla y genoma base la corrida es reproducible
 
 Elitismo: los `elite_size` mejores individuos de cada generación pasan intactos a la siguiente, y un
 Hall of Fame guarda el mejor de toda la corrida. Así el resultado nunca es peor que la mejor
@@ -16,11 +17,12 @@ población anterior (sin elitismo la cruza y la mutación podían perder al mejo
 """
 from __future__ import annotations
 
+import math
 import random
+import threading
 import time
 from typing import Sequence
 
-import numpy as np
 from deap import base as deap_base
 from deap import creator, tools
 
@@ -41,6 +43,12 @@ GA_PARAMS = dict(
 
 # Dispersión (fracción del rango) de la población inicial alrededor del genoma base
 SEED_SPREAD = 0.1
+
+
+# Los operadores de DEAP (cxBlend, mutGaussian, selTournament) usan el módulo global `random`.
+# Para que una semilla dé siempre el mismo resultado se siembra ese módulo y se serializan las
+# evoluciones concurrentes (con varios spawners en hilos se pisarían la semilla entre sí).
+_RANDOM_LOCK = threading.Lock()
 
 
 def _ensure_creators() -> None:
@@ -64,7 +72,19 @@ def evolve_best_genome(
     seed: int | None = None,
 ) -> dict:
     """Evoluciona (selección, cruza, mutación y elitismo) una población sembrada desde
-    `base_genome` y devuelve el mejor individuo. Es bloqueante (CPU)."""
+    `base_genome` y devuelve el mejor individuo. Es bloqueante (CPU).
+
+    Si `seed` es None se genera una al azar; en ambos casos se devuelve en el resultado."""
+    if seed is None:
+        seed = random.SystemRandom().randrange(2**32)
+    with _RANDOM_LOCK:
+        random.seed(seed)
+        result = _evolve(fn, base_genome, seed)
+    result["seed"] = seed
+    return result
+
+
+def _evolve(fn: MathFunction, base_genome: list, seed: int) -> dict:
     _ensure_creators()
     t_start = time.perf_counter()
     low, high = fn.bounds
@@ -77,7 +97,6 @@ def evolve_best_genome(
     indpb = max(0.01, GA_PARAMS["mutation_percent_genes"] / 100.0)
 
     rng = random.Random(seed)
-    np_rng = np.random.default_rng(seed)
 
     toolbox = deap_base.Toolbox()
     fit_cls = creator.FitnessMax if fn.goal == "max" else creator.FitnessMin
@@ -87,6 +106,17 @@ def evolve_best_genome(
     toolbox.register("mutate", tools.mutGaussian, mu=0, sigma=SEED_SPREAD * (high - low), indpb=indpb)
     toolbox.register("select", tools.selTournament, tournsize=3)
 
+    def clone(ind):
+        """Copia un individuo sin `deepcopy` (es lo más caro del bucle con listas de 2-3 genes)."""
+        new = creator.Individual(ind)
+        new.fitness = fit_cls()
+        if ind.fitness.valid:
+            new.fitness.values = ind.fitness.values
+        return new
+
+    def clip(v: float) -> float:
+        return low if v < low else high if v > high else v
+
     # Población inicial sembrada alrededor del genoma base (el genoma base original también compite)
     population = []
     base_list = list(base_genome)
@@ -94,8 +124,8 @@ def evolve_best_genome(
         if i == 0:
             ind = creator.Individual(base_list)
         else:
-            noise = np_rng.normal(0, SEED_SPREAD * (high - low), dim)
-            ind = creator.Individual(np.clip(np.asarray(base_list) + noise, low, high).tolist())
+            sigma = SEED_SPREAD * (high - low)
+            ind = creator.Individual([clip(g + rng.gauss(0, sigma)) for g in base_list])
         ind.fitness = fit_cls()
         population.append(ind)
 
@@ -109,21 +139,22 @@ def evolve_best_genome(
     history = []
 
     def record(gen: int) -> None:
-        vals = np.array([ind.fitness.values[0] for ind in population])
-        best = float(vals.max() if fn.goal == "max" else vals.min())
-        history.append({"gen": gen, "best": best, "mean": float(vals.mean()),
-                        "std": float(vals.std()), "evals": evals})
-        log.debug(f"{fn.name} gen {gen:3d}: mejor={best:.6g} media={vals.mean():.6g} "
-                  f"std={vals.std():.3g} evaluaciones={evals}")
+        vals = [ind.fitness.values[0] for ind in population]
+        best = max(vals) if fn.goal == "max" else min(vals)
+        mean = sum(vals) / len(vals)
+        std = math.sqrt(sum((v - mean) ** 2 for v in vals) / len(vals))
+        history.append({"gen": gen, "best": float(best), "mean": mean, "std": std, "evals": evals})
+        log.debug(f"{fn.name} gen {gen:3d}: mejor={best:.6g} media={mean:.6g} "
+                  f"std={std:.3g} evaluaciones={evals}")
 
     record(0)
 
     for gen in range(1, ngen + 1):
         # Élite: los mejores pasan sin cambios a la siguiente generación
-        elites = list(map(toolbox.clone, tools.selBest(population, elite_size)))
+        elites = [clone(i) for i in tools.selBest(population, elite_size)]
 
         offspring = toolbox.select(population, pop_size - elite_size)
-        offspring = list(map(toolbox.clone, offspring))
+        offspring = [clone(i) for i in offspring]
 
         for i in range(1, len(offspring), 2):
             if rng.random() < cxpb:
@@ -136,7 +167,7 @@ def evolve_best_genome(
                 offspring[i], = toolbox.mutate(offspring[i])
                 del offspring[i].fitness.values
             for j in range(dim):
-                offspring[i][j] = float(np.clip(offspring[i][j], low, high))
+                offspring[i][j] = clip(offspring[i][j])
 
         invalid = [ind for ind in offspring if not ind.fitness.valid]
         for ind in invalid:
